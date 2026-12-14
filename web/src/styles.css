@@ -31,7 +31,7 @@
 body { margin: 0; min-height: 100vh; }
 body::before { /* grain */
   content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 100; opacity: .05;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-image: var(--grain, none);
 }
 a { color: inherit; }
 h1, h2, h3 { font-family: var(--display); font-weight: 800; letter-spacing: .01em; line-height: .95; margin: 0; text-transform: uppercase; }
@@ -81,7 +81,7 @@ nav.top {
 .kicker { animation: rise .9s .35s cubic-bezier(.2,.8,.2,1) both; }
 .hero .bug { left: var(--bugx, 50%); animation: drop .8s 2.05s cubic-bezier(.3,1.4,.5,1) both; }
 @keyframes drop { from { opacity: 0; transform: translate(-50%, -30px); } to { opacity: 1; transform: translate(-50%, 0); } }
-@keyframes rise { from { opacity: 0; transform: translateY(26px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
 .hero-cap { position: absolute; right: clamp(14px, 3vw, 40px); bottom: 18px; font: 500 11px var(--mono); color: var(--dim); z-index: 2; }
 
 .btn { font: 600 14px var(--sans); color: var(--chalk); text-decoration: none; padding: 11px 18px; border-radius: 999px; border: 1px solid var(--faint);
@@ -190,7 +190,8 @@ button.link { background: none; border: 0; color: var(--flood); font: inherit; c
 .ptable th { font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--dim); text-align: left; padding: 14px 12px; cursor: pointer; white-space: nowrap; border-bottom: 1px solid var(--faint); }
 .ptable th.on { color: var(--gold); }
 .ptable td { padding: 11px 12px; border-bottom: 1px solid color-mix(in srgb, var(--chalk) 6%, transparent); }
-.ptable tbody tr { animation: rise .5s calc(var(--i) * 30ms) ease-out both; transition: background .15s; }
+.ptable tbody tr { transition: background .15s; }
+.ptable tbody tr:nth-child(-n+24) { animation: rise .5s calc(var(--i) * 30ms) ease-out both; }
 .ptable tbody tr:hover { background: color-mix(in srgb, var(--chalk) 4%, transparent); }
 .ptable td.big { font-size: 18px; font-weight: 700; }
 .ptable .bar { display: inline-block; width: 40px; height: 4px; border-radius: 2px; margin-right: 8px; vertical-align: middle;

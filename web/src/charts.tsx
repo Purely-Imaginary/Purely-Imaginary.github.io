@@ -32,17 +32,19 @@ export function RatingRiver({ series, players, height = 420, focus }: {
     geo.current = { toX, toY, pts };
     const resize = () => {
       W = cv.clientWidth; H = cv.clientHeight;
-      cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); layout(); still = null;
       if (!raf) { if (start) frame(performance.now()); else { start = Infinity; frame(performance.now()); start = 0; } }
     };
-    const leader = players[0];
-    const frame = (now: number) => {
-      if (!start) start = now;
-      const q = Math.max(0, Math.min(1, (now - start) / 2600));
-      const e = 1 - Math.pow(1 - q, 3);
-      const scanT = t0 + (t1 - t0) * e;
+    const leader = players[0], hero = focus || leader;
+    // screen coords per ribbon, rebuilt on resize, so a frame does no date maths
+    let xy: Record<string, Float32Array> = {};
+    const layout = () => { xy = {}; for (const n of players) { const a = new Float32Array(pts[n].length * 2); pts[n].forEach((p, k) => { a[2 * k] = toX(p.t); a[2 * k + 1] = toY(p.r); }); xy[n] = a; } };
+    // once the draw-in lands, everything but the pulsing head is frozen into this layer
+    let still: HTMLCanvasElement | null = null;
+    const path = (n: string, upto: number) => { const a = xy[n]; g.beginPath(); g.moveTo(a[0], a[1]); for (let k = 1; k < upto; k++) g.lineTo(a[2 * k], a[2 * k + 1]); };
+    const count = (n: string, scanT: number) => { const p = pts[n]; let lo = 0, hi = p.length; while (lo < hi) { const m = (lo + hi) >> 1; if (p[m].t <= scanT) lo = m + 1; else hi = m; } return lo; };
+    const paint = (q: number, scanT: number, withHead: boolean) => {
       g.clearRect(0, 0, W, H);
-      // grid
       g.font = '11px "JetBrains Mono Variable", monospace'; g.fillStyle = 'rgba(232,239,233,0.38)'; g.strokeStyle = 'rgba(232,239,233,0.07)'; g.lineWidth = 1;
       for (let r = r0; r <= r1; r += 100) { const y = toY(r); g.beginPath(); g.moveTo(pad.l, y); g.lineTo(W - pad.r, y); g.stroke(); g.fillText(String(r), 6, y + 4); }
       g.strokeStyle = 'rgba(255,209,102,0.25)'; g.setLineDash([3, 5]); const y1k = toY(1000); g.beginPath(); g.moveTo(pad.l, y1k); g.lineTo(W - pad.r, y1k); g.stroke(); g.setLineDash([]);
@@ -52,44 +54,62 @@ export function RatingRiver({ series, players, height = 420, focus }: {
         const x = toX(t); g.fillStyle = 'rgba(232,239,233,0.38)'; g.fillText(m ? `Jul ${y}` : String(y), x - 14, H - 8);
         g.strokeStyle = 'rgba(232,239,233,0.05)'; g.beginPath(); g.moveTo(x, pad.t); g.lineTo(x, H - pad.b); g.stroke();
       }
-      // ribbons: glow pass then core pass, batched per ribbon
       const order = [...players].reverse();
+      g.lineJoin = 'round';
       for (const pass of [0, 1]) for (const n of order) {
         const i = players.indexOf(n), col = PALETTE[i % PALETTE.length];
-        const isF = focus ? n === focus : true;
-        const ps = pts[n].filter(p => p.t <= scanT);
-        if (ps.length < 2) continue;
-        g.beginPath(); ps.forEach((p, k) => (k ? g.lineTo(toX(p.t), toY(p.r)) : g.moveTo(toX(p.t), toY(p.r))));
-        g.lineJoin = 'round';
-        const hero = n === (focus || leader);
+        const isF = focus ? n === focus : true, isH = n === hero;
+        const c = count(n, scanT);
+        if (c < 2) continue;
+        const a = xy[n];
         if (pass === 0) {
           if (!isF) continue;
-          if (hero) {
-            g.save(); g.lineTo(toX(ps[ps.length - 1].t), toY(r0)); g.lineTo(toX(ps[0].t), toY(r0)); g.closePath();
+          if (isH) {
+            path(n, c); g.lineTo(a[2 * c - 2], toY(r0)); g.lineTo(a[0], toY(r0)); g.closePath();
             const ag = g.createLinearGradient(0, pad.t, 0, H - pad.b); ag.addColorStop(0, col + '40'); ag.addColorStop(1, col + '00');
-            g.fillStyle = ag; g.fill(); g.restore();
-            g.beginPath(); ps.forEach((p, k) => (k ? g.lineTo(toX(p.t), toY(p.r)) : g.moveTo(toX(p.t), toY(p.r))));
+            g.fillStyle = ag; g.fill();
           }
-          g.strokeStyle = col + (hero ? '55' : '22'); g.lineWidth = hero ? 12 : 6;
+          path(n, c); g.strokeStyle = col + (isH ? '55' : '22'); g.lineWidth = isH ? 12 : 6; g.stroke();
+          continue;
         }
-        else { g.strokeStyle = isF ? col : col + '30'; g.lineWidth = hero ? 3 : isF ? 1.5 : 1.2; }
-        g.stroke();
-        if (pass === 1 && isF) {
-          const h = ps[ps.length - 1], hx = toX(h.t), hy = toY(h.r);
-          const flare = q >= 1 && (n === (focus || leader)) ? 0.5 + 0.5 * Math.sin(now / 380) : 0;
+        path(n, c); g.strokeStyle = isF ? col : col + '30'; g.lineWidth = isH ? 3 : isF ? 1.5 : 1.2; g.stroke();
+        if (!isF) continue;
+        const hx = a[2 * c - 2], hy = a[2 * c - 1];
+        if (!isH || withHead) {
+          g.save(); g.shadowColor = col; g.shadowBlur = 14; g.fillStyle = col;
+          g.beginPath(); g.arc(hx, hy, n === leader ? 4.5 : 3, 0, Math.PI * 2); g.fill(); g.restore();
+        }
+        if (q >= 1) { g.fillStyle = col; g.font = `${n === leader ? 600 : 400} 12px "JetBrains Mono Variable", monospace`; g.fillText(`${n} ${Math.round(pts[n][c - 1].r)}`, hx + 8, hy + 4); }
+      }
+    };
+    const frame = (now: number) => {
+      if (!start) start = now;
+      const q = Math.max(0, Math.min(1, (now - start) / 2600));
+      const scanT = t0 + (t1 - t0) * (1 - Math.pow(1 - q, 3));
+      if (q < 1 || start === Infinity) {
+        paint(q, scanT, true);
+        if (start !== Infinity) {
+          const sx = toX(scanT); const gr = g.createLinearGradient(sx - 60, 0, sx, 0);
+          gr.addColorStop(0, 'rgba(210,245,255,0)'); gr.addColorStop(1, 'rgba(210,245,255,0.16)');
+          g.fillStyle = gr; g.fillRect(sx - 60, pad.t, 60, H - pad.t - pad.b);
+          g.fillStyle = 'rgba(210,245,255,0.7)'; g.fillRect(sx, pad.t, 1, H - pad.t - pad.b);
+        }
+      } else {
+        if (!still) {
+          paint(1, t1, false);
+          still = document.createElement('canvas'); still.width = cv.width; still.height = cv.height;
+          still.getContext('2d')!.drawImage(cv, 0, 0);
+        }
+        // the only moving part at rest: the hero's head flare, ~30 fps
+        g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(still, 0, 0); g.restore();
+        const i = players.indexOf(hero), col = PALETTE[i % PALETTE.length], a = xy[hero];
+        if (a && a.length >= 2) {
+          const flare = 0.5 + 0.5 * Math.sin(now / 380);
           g.save(); g.shadowColor = col; g.shadowBlur = 14 + flare * 18; g.fillStyle = col;
-          g.beginPath(); g.arc(hx, hy, (n === leader ? 4.5 : 3) + flare * 2, 0, Math.PI * 2); g.fill(); g.restore();
-          if (q >= 1) { g.fillStyle = col; g.font = `${n === leader ? 600 : 400} 12px "JetBrains Mono Variable", monospace`; g.fillText(`${n} ${Math.round(h.r)}`, hx + 8, hy + 4); }
+          g.beginPath(); g.arc(a[a.length - 2], a[a.length - 1], (hero === leader ? 4.5 : 3) + flare * 2, 0, Math.PI * 2); g.fill(); g.restore();
         }
       }
-      // scan line
-      if (q < 1 && start !== Infinity) {
-        const sx = toX(scanT); const gr = g.createLinearGradient(sx - 60, 0, sx, 0);
-        gr.addColorStop(0, 'rgba(210,245,255,0)'); gr.addColorStop(1, 'rgba(210,245,255,0.16)');
-        g.fillStyle = gr; g.fillRect(sx - 60, pad.t, 60, H - pad.t - pad.b);
-        g.fillStyle = 'rgba(210,245,255,0.7)'; g.fillRect(sx, pad.t, 1, H - pad.t - pad.b);
-      }
-      if (visible && !document.hidden) raf = requestAnimationFrame(frame); else raf = 0;
+      if (visible && !document.hidden) raf = q < 1 ? requestAnimationFrame(frame) : (setTimeout(() => { raf = requestAnimationFrame(frame); }, 33) as unknown as number); else raf = 0;
     };
     const io = new IntersectionObserver(es => {
       visible = es[0].isIntersecting;
@@ -99,7 +119,7 @@ export function RatingRiver({ series, players, height = 420, focus }: {
     const ro = new ResizeObserver(resize); ro.observe(cv); resize();
     const vis = () => { if (!document.hidden && visible && !raf) raf = requestAnimationFrame(frame); };
     document.addEventListener('visibilitychange', vis);
-    return () => { cancelAnimationFrame(raf); io.disconnect(); ro.disconnect(); document.removeEventListener('visibilitychange', vis); };
+    return () => { cancelAnimationFrame(raf); clearTimeout(raf); io.disconnect(); ro.disconnect(); document.removeEventListener('visibilitychange', vis); };
   }, [series, players, focus]);
 
   const move = (e: React.PointerEvent) => {
@@ -149,24 +169,39 @@ export function ShotMap({ shots, color = '#ffd166' }: { shots: { x: number; y: n
     const X = (x: number) => W / 2 + x * s, Y = (y: number) => H / 2 + y * s;
     const norm = shots.map(p => (p.side === 'red' ? { ...p } : { ...p, x: -p.x, y: -p.y })).sort((a, b) => a.speed - b.speed);
     const vmax = Math.max(4, ...norm.map(p => p.speed));
+    // pitch lines drawn once; each star is a pre-blurred sprite, so no per-dot shadowBlur (slow in Safari)
+    const base = document.createElement('canvas'); base.width = cv.width; base.height = cv.height;
+    const b = base.getContext('2d')!; b.setTransform(dpr, 0, 0, dpr, 0, 0);
+    b.strokeStyle = 'rgba(232,239,233,0.22)'; b.lineWidth = 1.2;
+    b.strokeRect(X(-FIELD.x), Y(-FIELD.y), FIELD.x * 2 * s, FIELD.y * 2 * s);
+    b.beginPath(); b.moveTo(X(0), Y(-FIELD.y)); b.lineTo(X(0), Y(FIELD.y)); b.stroke();
+    b.beginPath(); b.arc(X(0), Y(0), FIELD.circle * s, 0, Math.PI * 2); b.stroke();
+    b.beginPath(); b.arc(X(FIELD.x), Y(0), 180 * s, Math.PI / 2, Math.PI * 1.5); b.stroke();
+    b.strokeStyle = 'rgba(63,167,255,0.8)'; b.lineWidth = 3; b.beginPath(); b.moveTo(X(FIELD.x), Y(-FIELD.goal)); b.lineTo(X(FIELD.x), Y(FIELD.goal)); b.stroke();
+    const SP = 64, sprite = document.createElement('canvas'); sprite.width = sprite.height = SP;
+    const sg = sprite.getContext('2d')!, rg = sg.createRadialGradient(SP / 2, SP / 2, 0, SP / 2, SP / 2, SP / 2);
+    rg.addColorStop(0, '#ffffff'); rg.addColorStop(0.12, color); rg.addColorStop(0.3, color + '88'); rg.addColorStop(1, color + '00');
+    sg.fillStyle = rg; sg.fillRect(0, 0, SP, SP);
+    let drawn = 0;
+    const star = (i: number, grow: number) => {
+      const p = norm[i], k = p.speed / vmax, r = (3 + 8 * k) * grow;
+      g.globalAlpha = 0.2 + 0.5 * k; g.drawImage(sprite, X(p.x) - r, Y(p.y) - r, r * 2, r * 2);
+    };
     const frame = (now: number) => {
       if (!start) start = now;
       const n = Math.min(norm.length, Math.floor(((now - start) / 1800) * norm.length));
-      g.clearRect(0, 0, W, H);
-      g.strokeStyle = 'rgba(232,239,233,0.22)'; g.lineWidth = 1.2;
-      g.strokeRect(X(-FIELD.x), Y(-FIELD.y), FIELD.x * 2 * s, FIELD.y * 2 * s);
-      g.beginPath(); g.moveTo(X(0), Y(-FIELD.y)); g.lineTo(X(0), Y(FIELD.y)); g.stroke();
-      g.beginPath(); g.arc(X(0), Y(0), FIELD.circle * s, 0, Math.PI * 2); g.stroke();
-      g.beginPath(); g.arc(X(FIELD.x), Y(0), 180 * s, Math.PI / 2, Math.PI * 1.5); g.stroke();
-      g.strokeStyle = 'rgba(63,167,255,0.8)'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(FIELD.x), Y(-FIELD.goal)); g.lineTo(X(FIELD.x), Y(FIELD.goal)); g.stroke();
-      g.save(); g.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < n; i++) {
-        const p = norm[i], k = p.speed / vmax, age = Math.min(1, (n - i) / 8);
-        g.fillStyle = color; g.globalAlpha = 0.18 + 0.6 * k; g.shadowColor = color; g.shadowBlur = 6 + 14 * k;
-        g.beginPath(); g.arc(X(p.x), Y(p.y), (1.5 + 4 * k) * (1.6 - 0.6 * age), 0, Math.PI * 2); g.fill();
+      // settled stars accumulate on the base; only the newest 8 are redrawn while they shrink in
+      const settle = Math.max(0, n - 8);
+      if (settle > drawn) {
+        const bg = b; bg.save(); bg.globalCompositeOperation = 'lighter';
+        for (let i = drawn; i < settle; i++) { const p = norm[i], k = p.speed / vmax, r = 3 + 8 * k; bg.globalAlpha = 0.2 + 0.5 * k; bg.drawImage(sprite, X(p.x) - r, Y(p.y) - r, r * 2, r * 2); }
+        bg.restore(); drawn = settle;
       }
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(base, 0, 0); g.restore();
+      g.save(); g.globalCompositeOperation = 'lighter';
+      for (let i = settle; i < n; i++) star(i, 1.6 - 0.6 * Math.min(1, (n - i) / 8));
       g.restore();
-      if (n < norm.length) raf = requestAnimationFrame(frame);
+      if (n < norm.length || settle < norm.length) raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
@@ -176,18 +211,18 @@ export function ShotMap({ shots, color = '#ffd166' }: { shots: { x: number; y: n
 
 /* ---------------------------------------------------------------- count-up (reward on reveal end) */
 export function CountUp({ to, ms = 1400, decimals = 0, delay = 0 }: { to: number; ms?: number; decimals?: number; delay?: number }) {
-  const [v, setV] = useState(0);
-  const [done, setDone] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  const fmt = (v: number) => v.toLocaleString('en-GB', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   useEffect(() => {
-    let raf = 0, t0 = 0;
+    const el = ref.current!; let raf = 0, t0 = 0;
     const tick = (now: number) => {
       if (!t0) t0 = now + delay;
       const q = Math.max(0, Math.min(1, (now - t0) / ms));
-      setV(to * (1 - Math.pow(1 - q, 4)));
-      if (q < 1) raf = requestAnimationFrame(tick); else setDone(true);
+      el.textContent = fmt(to * (1 - Math.pow(1 - q, 4)));
+      if (q < 1) raf = requestAnimationFrame(tick); else el.classList.add('done');
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [to, ms, delay]);
-  return <span className={done ? 'count done' : 'count'}>{v.toLocaleString('en-GB', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}</span>;
+  return <span ref={ref} className="count">{fmt(0)}</span>;
 }
