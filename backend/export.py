@@ -25,8 +25,20 @@ def main(out):
     w(out, 'ratings.json', S.ratings())
     w(out, 'seasons.json', S.seasons())
     w(out, 'records.json', S.records())
+    # shots come from three stadium sizes; normalise each to the huge pitch the shot map draws
+    STAD = {'classic': (370, 170), 'big': (550, 240), 'huge': (700, 320)}
+    size = {}
+    for m in S.rows('SELECT id FROM matches'):
+        src = os.path.join(S.TRACKS, m['id'] + '.json.gz')
+        if os.path.exists(src):
+            my = max(abs(f[4]) for f in json.loads(gzip.decompress(open(src, 'rb').read()))['frames'])
+            size[m['id']] = STAD['classic' if my < 200 else 'big' if my < 280 else 'huge']
     for p in S.rows('SELECT name FROM players'):
-        w(out, f"player/{p['name']}.json", S.player(p['name']))
+        d = S.player(p['name'])
+        for sh in d.get('shots', []):
+            fx, fy = size.get(sh['match_id'], STAD['huge'])
+            sh['x'] = round(sh['x'] * 700 / fx, 1); sh['y'] = round(sh['y'] * 320 / fy, 1)
+        w(out, f"player/{p['name']}.json", d)
     for m in S.rows('SELECT id FROM matches'):
         w(out, f"match/{m['id']}.json", S.match(m['id']))
     w(out, 'matches.json', S.matches(limit=100000))

@@ -344,7 +344,7 @@ export function Match() {
         <h1 className="mscore"><span className="r">{m.score[0]}</span> : <span className="b">{m.score[1]}</span></h1>
         <p>Red were given a <b>{m.winChance}%</b> chance before kick-off.</p></header>
       <div className="stage">
-        <canvas ref={cv} className="match-pitch" />
+        <div className="match-pitch"><canvas ref={cv} /></div>
         {trackState === 'ok' && <ScoreBug m={m} score={state.sc} clock={state.t} pop={pop} />}
         {trackState === 'none' && <div className="no-track">No position track survived for this match.</div>}
       </div>

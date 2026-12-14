@@ -3,8 +3,21 @@
 // A goal is a reward beat: hit-stop, a flash from the goal mouth, a burst in the scoring team's colour.
 import type { Track } from './api';
 
-export const FIELD = { x: 700, y: 320, goal: 100, depth: 36, circle: 100 };
-const VIEW = { w: 1540, h: 760 };
+/** The three stadiums the league played on, in Haxball units (ball |x| at a goal, ball |y| max + radius). */
+export const STADIUMS = {
+  classic: { x: 370, y: 170, goal: 64, depth: 30, circle: 75 },
+  big: { x: 550, y: 240, goal: 80, depth: 36, circle: 80 },
+  huge: { x: 700, y: 320, goal: 100, depth: 36, circle: 100 },
+};
+export type Field = typeof STADIUMS.huge;
+/** Shot maps and anything that mixes matches are drawn on the huge pitch, with coordinates normalised to it. */
+export const FIELD = STADIUMS.huge;
+/** Pick the stadium from the ball's own extent: the replays don't name it in a form we decode. */
+export function stadiumOf(frames: (number | null)[][]): Field {
+  let my = 0;
+  for (const f of frames) { const y = Math.abs(f[4] as number); if (y > my) my = y; }
+  return my < 200 ? STADIUMS.classic : my < 280 ? STADIUMS.big : STADIUMS.huge;
+}
 const COL = { red: '#ff4d5e', blue: '#3fa7ff', chalk: 'rgba(232,239,233,', ball: '#fffbe8' };
 
 type Opts = {
@@ -44,6 +57,8 @@ export class Pitch {
   private heat: HTMLCanvasElement | null = null;
   private heatT = 0;
   private ptrail: [number, number][][] = [];
+  private F: Field = STADIUMS.huge;
+  private get VIEW() { return { w: this.F.x * 2.2, h: this.F.y * 2.375 }; }
   private scale = 1; private ox = 0; private oy = 0; private dpr = 1; private rot = false; private sx = 0; private born = 0;
   private io: IntersectionObserver;
   private ro: ResizeObserver;
@@ -65,6 +80,8 @@ export class Pitch {
 
   load(track: Track) {
     this.track = track;
+    const F = stadiumOf(track.frames);
+    if (F !== this.F) { this.F = F; this.resize(); }
     this.goals = [];
     for (let i = 1; i < track.frames.length; i++) {
       const a = track.frames[i - 1], b = track.frames[i];
@@ -101,17 +118,18 @@ export class Pitch {
   }
 
   private resize() {
-    const r = this.canvas.getBoundingClientRect();
+    // layout size, not getBoundingClientRect: that one includes the entrance transform (scale 1.06)
+    const r = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.max(1, Math.round(r.width * this.dpr));
     this.canvas.height = Math.max(1, Math.round(r.height * this.dpr));
     this.rot = this.canvas.height > this.canvas.width;
     const wide = !this.rot && this.canvas.width / this.canvas.height > 1.45 ? (this.opts.shift ?? 0) : 0;
     this.sx = this.canvas.width * wide / 2;
-    this.scale = this.rot ? Math.min(this.canvas.width / VIEW.h, this.canvas.height / VIEW.w) : Math.min(this.canvas.width * (1 - wide) / VIEW.w, this.canvas.height / VIEW.h);
+    this.scale = this.rot ? Math.min(this.canvas.width / this.VIEW.h, this.canvas.height / this.VIEW.w) : Math.min(this.canvas.width * (1 - wide) / this.VIEW.w, this.canvas.height / this.VIEW.h);
     this.ox = 0; this.oy = 0;
     this.turf = null; this.heat = null;
-    if (!this.rot) this.opts.onLayout?.((this.canvas.height / 2 - FIELD.y * this.scale) / this.dpr);
+    if (!this.rot) this.opts.onLayout?.((this.canvas.height / 2 - this.F.y * this.scale) / this.dpr);
     this.draw();
   }
 
@@ -152,8 +170,8 @@ export class Pitch {
     this.hold = 260; this.shake = 14;
     this.flash = { side, t: performance.now() };
     // red scores into the right-hand goal (x > 0)
-    const gx = side === 'red' ? FIELD.x : -FIELD.x;
-    const gy = Math.max(-FIELD.goal, Math.min(FIELD.goal, b[4] as number));
+    const gx = side === 'red' ? this.F.x : -this.F.x;
+    const gy = Math.max(-this.F.goal, Math.min(this.F.goal, b[4] as number));
     const col = COL[side];
     for (let k = 0; k < 70; k++) {
       const ang = (side === 'red' ? Math.PI : 0) + (Math.random() - 0.5) * 2.4;
@@ -190,10 +208,10 @@ export class Pitch {
     const s = this.scale, X = this.W, Y = this.H;
     this.base(g);
     // mown bands
-    const bands = 14, bw = (FIELD.x * 2) / bands;
+    const bands = 14, bw = (this.F.x * 2) / bands;
     for (let i = 0; i < bands; i++) {
       g.fillStyle = i % 2 ? '#0c2017' : '#0e2519';
-      g.fillRect(X(-FIELD.x + i * bw), Y(-FIELD.y), bw * s + 1, FIELD.y * 2 * s);
+      g.fillRect(X(-this.F.x + i * bw), Y(-this.F.y), bw * s + 1, this.F.y * 2 * s);
     }
     // grain (screen space; transparent pixels stay transparent)
     const img = g.getImageData(0, 0, c.width, c.height);
@@ -201,19 +219,19 @@ export class Pitch {
     g.putImageData(img, 0, 0);
     // floodlight pools from the four corners
     for (const [cx, cy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      const rg = g.createRadialGradient(X(cx * FIELD.x * 0.75), Y(cy * FIELD.y * 0.9), 0, X(cx * FIELD.x * 0.75), Y(cy * FIELD.y * 0.9), 620 * s);
+      const rg = g.createRadialGradient(X(cx * this.F.x * 0.75), Y(cy * this.F.y * 0.9), 0, X(cx * this.F.x * 0.75), Y(cy * this.F.y * 0.9), this.F.x * 0.89 * s);
       rg.addColorStop(0, 'rgba(210,245,255,0.10)'); rg.addColorStop(1, 'rgba(210,245,255,0)');
       g.fillStyle = rg; g.fillRect(-1e4, -1e4, 2e4, 2e4);
     }
     // chalk with a soft glow pass under the core pass
     const lines = (w: number, a: number, blur: number) => {
       g.save(); g.strokeStyle = COL.chalk + a + ')'; g.lineWidth = w * s; g.shadowColor = 'rgba(220,255,240,0.7)'; g.shadowBlur = blur * s;
-      g.strokeRect(X(-FIELD.x), Y(-FIELD.y), FIELD.x * 2 * s, FIELD.y * 2 * s);
-      g.beginPath(); g.moveTo(X(0), Y(-FIELD.y)); g.lineTo(X(0), Y(FIELD.y)); g.stroke();
-      g.beginPath(); g.arc(X(0), Y(0), FIELD.circle * s, 0, Math.PI * 2); g.stroke();
+      g.strokeRect(X(-this.F.x), Y(-this.F.y), this.F.x * 2 * s, this.F.y * 2 * s);
+      g.beginPath(); g.moveTo(X(0), Y(-this.F.y)); g.lineTo(X(0), Y(this.F.y)); g.stroke();
+      g.beginPath(); g.arc(X(0), Y(0), this.F.circle * s, 0, Math.PI * 2); g.stroke();
       g.beginPath(); g.arc(X(0), Y(0), 4 * s, 0, Math.PI * 2); g.stroke();
       for (const sx of [-1, 1]) {
-        g.beginPath(); g.arc(X(sx * FIELD.x), Y(0), 180 * s, sx < 0 ? -Math.PI / 2 : Math.PI / 2, sx < 0 ? Math.PI / 2 : Math.PI * 1.5); g.stroke();
+        g.beginPath(); g.arc(X(sx * this.F.x), Y(0), this.F.y * 0.56 * s, sx < 0 ? -Math.PI / 2 : Math.PI / 2, sx < 0 ? Math.PI / 2 : Math.PI * 1.5); g.stroke();
       }
       g.restore();
     };
@@ -223,12 +241,12 @@ export class Pitch {
       const col = sx > 0 ? COL.blue : COL.red; // the goal a team defends
       g.save();
       g.strokeStyle = 'rgba(232,239,233,0.16)'; g.lineWidth = 1 * s;
-      for (let yy = -FIELD.goal; yy <= FIELD.goal; yy += 14) { g.beginPath(); g.moveTo(X(sx * FIELD.x), Y(yy)); g.lineTo(X(sx * (FIELD.x + FIELD.depth)), Y(yy)); g.stroke(); }
-      for (let xx = 0; xx <= FIELD.depth; xx += 12) { g.beginPath(); g.moveTo(X(sx * (FIELD.x + xx)), Y(-FIELD.goal)); g.lineTo(X(sx * (FIELD.x + xx)), Y(FIELD.goal)); g.stroke(); }
+      for (let yy = -this.F.goal; yy <= this.F.goal; yy += 14) { g.beginPath(); g.moveTo(X(sx * this.F.x), Y(yy)); g.lineTo(X(sx * (this.F.x + this.F.depth)), Y(yy)); g.stroke(); }
+      for (let xx = 0; xx <= this.F.depth; xx += 12) { g.beginPath(); g.moveTo(X(sx * (this.F.x + xx)), Y(-this.F.goal)); g.lineTo(X(sx * (this.F.x + xx)), Y(this.F.goal)); g.stroke(); }
       g.strokeStyle = col; g.lineWidth = 3 * s; g.shadowColor = col; g.shadowBlur = 16 * s;
-      g.beginPath(); g.moveTo(X(sx * FIELD.x), Y(-FIELD.goal)); g.lineTo(X(sx * (FIELD.x + FIELD.depth)), Y(-FIELD.goal));
-      g.lineTo(X(sx * (FIELD.x + FIELD.depth)), Y(FIELD.goal)); g.lineTo(X(sx * FIELD.x), Y(FIELD.goal)); g.stroke();
-      for (const py of [-FIELD.goal, FIELD.goal]) { g.fillStyle = '#fff'; g.beginPath(); g.arc(X(sx * FIELD.x), Y(py), 6 * s, 0, Math.PI * 2); g.fill(); }
+      g.beginPath(); g.moveTo(X(sx * this.F.x), Y(-this.F.goal)); g.lineTo(X(sx * (this.F.x + this.F.depth)), Y(-this.F.goal));
+      g.lineTo(X(sx * (this.F.x + this.F.depth)), Y(this.F.goal)); g.lineTo(X(sx * this.F.x), Y(this.F.goal)); g.stroke();
+      for (const py of [-this.F.goal, this.F.goal]) { g.fillStyle = '#fff'; g.beginPath(); g.arc(X(sx * this.F.x), Y(py), 6 * s, 0, Math.PI * 2); g.fill(); }
       g.restore();
     }
     this.turf = c;
@@ -240,7 +258,8 @@ export class Pitch {
     const i = Math.floor(this.f), fr = this.f - i;
     const a = t.frames[i], b = t.frames[Math.min(i + 1, t.frames.length - 1)];
     const goalNext = a[1] !== b[1] || a[2] !== b[2];
-    const lerp = (p: number | null, q: number | null) => (p == null ? null : q == null || goalNext ? p : p + (q - p) * fr);
+    const jump = Math.abs((b[3] as number) - (a[3] as number)) > this.F.x * 0.4;
+    const lerp = (p: number | null, q: number | null) => (p == null ? null : q == null || goalNext || jump ? p : p + (q - p) * fr);
     const ball: [number, number] = [lerp(a[3], b[3])!, lerp(a[4], b[4])!];
     const players = t.players.map((_, k) => {
       const x = lerp(a[5 + 2 * k], b[5 + 2 * k]), y = lerp(a[6 + 2 * k], b[6 + 2 * k]);
@@ -299,7 +318,7 @@ export class Pitch {
       const age = (performance.now() - this.flash.t) / 900;
       if (age > 1) this.flash = null;
       else {
-        const gx = this.flash.side === 'red' ? FIELD.x : -FIELD.x;
+        const gx = this.flash.side === 'red' ? this.F.x : -this.F.x;
         const col = this.flash.side === 'red' ? '255,77,94' : '63,167,255';
         g.save(); g.globalCompositeOperation = 'lighter';
         const r = (180 + age * 900) * s;
@@ -313,6 +332,7 @@ export class Pitch {
     }
 
     // comet trail
+    if (this.trail.length && Math.abs(this.trail[this.trail.length - 1].x - bx) > this.F.x * 0.4) { this.trail = []; this.ptrail = []; }
     if (this.playing && this.hold <= 0) { this.trail.push({ x: bx, y: by }); if (this.trail.length > 22) this.trail.shift(); }
     if (this.trail.length > 2) {
       g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';

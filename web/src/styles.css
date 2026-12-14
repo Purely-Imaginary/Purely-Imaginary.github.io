@@ -349,3 +349,7 @@ footer .fine { font-size: 12px; }
 
 .bug-slot { display: contents; }
 @media (min-width: 1300px) { .hero h1 { font-size: min(11vw, 200px); } }
+
+/* Safari lets a canvas's own pixel size override aspect-ratio, so the box is a div and the canvas fills it */
+.match-pitch, .shotmap { position: relative; }
+.match-pitch > canvas, .shotmap > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

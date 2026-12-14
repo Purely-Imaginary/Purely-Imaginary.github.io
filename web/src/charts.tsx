@@ -31,7 +31,7 @@ export function RatingRiver({ series, players, height = 420, focus }: {
     const toY = (r: number) => pad.t + (1 - (r - r0) / (r1 - r0)) * (H - pad.t - pad.b);
     geo.current = { toX, toY, pts };
     const resize = () => {
-      const b = cv.getBoundingClientRect(); W = b.width; H = b.height;
+      W = cv.clientWidth; H = cv.clientHeight;
       cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (!raf) { if (start) frame(performance.now()); else { start = Infinity; frame(performance.now()); start = 0; } }
     };
@@ -144,8 +144,8 @@ export function ShotMap({ shots, color = '#ffd166' }: { shots: { x: number; y: n
     const cv = ref.current!, g = cv.getContext('2d')!;
     const dpr = Math.min(devicePixelRatio || 1, 2);
     let raf = 0, start = 0;
-    const b = cv.getBoundingClientRect(); cv.width = b.width * dpr; cv.height = b.height * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const W = b.width, H = b.height, s = Math.min(W / 1500, H / 720);
+    cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = cv.clientWidth, H = cv.clientHeight, s = Math.min(W / 1500, H / 720);
     const X = (x: number) => W / 2 + x * s, Y = (y: number) => H / 2 + y * s;
     const norm = shots.map(p => (p.side === 'red' ? { ...p } : { ...p, x: -p.x, y: -p.y })).sort((a, b) => a.speed - b.speed);
     const vmax = Math.max(4, ...norm.map(p => p.speed));
@@ -171,7 +171,7 @@ export function ShotMap({ shots, color = '#ffd166' }: { shots: { x: number; y: n
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
   }, [shots, color]);
-  return <canvas ref={ref} className="shotmap" />;
+  return <div className="shotmap"><canvas ref={ref} /></div>;
 }
 
 /* ---------------------------------------------------------------- count-up (reward on reveal end) */
