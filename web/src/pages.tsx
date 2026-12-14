@@ -101,7 +101,7 @@ const ERAS = [
   { y: '2018', name: 'referee', stack: 'Python · Flask · MongoDB', note: 'Results typed into a Google Sheet; Flask renders the table.', repo: 'referee' },
   { y: '2019', name: 'referee-node + referee-angular', stack: 'TypeScript · Express · Angular 8', note: 'A proper API and SPA split. Reached the login page.', repo: 'referee-node' },
   { y: '2020', name: 'referee-go', stack: 'Go · GORM · MySQL · React', note: 'Stopped trusting humans: parse the .hbr2 replays, compute ELO from them.', repo: 'referee-go' },
-  { y: '2021', name: 'referee-v2', stack: 'PHP 8.1 · Symfony 5 · Doctrine · Postgres · Docker', note: 'Assists, shot speed, seasons, a Discord bot, the team balancer.', repo: 'referee-v2' },
+  { y: '2021', name: 'referee-v2', stack: 'PHP 8.1 · Symfony 5 · Doctrine · MariaDB · Docker', note: 'Assists, shot speed, seasons, a Discord bot, the team balancer.', repo: 'referee-v2' },
   { y: '2026', name: 'this revival', stack: 'Node · Python · SQLite · React 19 · Vite', note: 'Replays dug out of git history, the v2 maths ported 1:1, the whole league baked to static files.', repo: 'Purely-Imaginary.github.io' },
 ];
 const PIPE = [
@@ -181,7 +181,7 @@ export function Home() {
       </section>
 
       <section className="block" data-sec="eras">
-        <header><h2>Five rewrites, one idea</h2><p>The same league, re-built every time I wanted to learn a stack.</p></header>
+        <header><h2>Five rewrites, one idea</h2><p>The same league, re-built every time I wanted to learn a stack. <Link to="/about">How each one worked →</Link></p></header>
         <ol className="eras">
           {ERAS.map(e => (
             <li key={e.y}>

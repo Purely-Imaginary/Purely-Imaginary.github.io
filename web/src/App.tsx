@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { Balance, Home, Match, Matches, Player, Players, Seasons } from './pages';
+import { About } from './about';
 
 function SourcePill() {
   return <span className="pill archive" title="The league ended in 2021. Every number here is a static file built from the recovered replays."><i />Archive · 2020–2021</span>;
@@ -23,6 +24,7 @@ export default function App() {
           <NavLink to="/matches">Matches</NavLink>
           <NavLink to="/seasons">Seasons</NavLink>
           <NavLink to="/balance">Balance</NavLink>
+          <NavLink to="/about">About</NavLink>
         </div>
         <SourcePill />
       </nav>
@@ -35,6 +37,7 @@ export default function App() {
           <Route path="/match/:id" element={<Match />} />
           <Route path="/balance" element={<Balance />} />
           <Route path="/seasons" element={<Seasons />} />
+          <Route path="/about" element={<About />} />
           <Route path="*" element={<div className="page"><h1>Off the pitch</h1><p>That page does not exist.</p></div>} />
         </Routes>
       </main>
