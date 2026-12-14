@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Write the API's responses as static files: the whole static archive the showcase reads.
+
+  python3 export.py <outDir>      -> outDir/summary.json, players.json, player/<name>.json, match/<id>.json, ...
+Every match's position track is copied gzipped (~120 KB each); the page un-gzips it.
+"""
+import gzip, json, os, shutil, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import server as S
+
+
+def w(out, rel, obj):
+    f = os.path.join(out, rel)
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    with open(f, 'w') as fh:
+        json.dump(obj, fh, separators=(',', ':'))
+
+
+def main(out):
+    if os.path.isdir(out):
+        shutil.rmtree(out)
+    summ = S.summary()
+    w(out, 'summary.json', {**summ, 'snapshot': True})
+    w(out, 'players.json', S.players())
+    w(out, 'ratings.json', S.ratings())
+    w(out, 'seasons.json', S.seasons())
+    w(out, 'records.json', S.records())
+    for p in S.rows('SELECT name FROM players'):
+        w(out, f"player/{p['name']}.json", S.player(p['name']))
+    for m in S.rows('SELECT id FROM matches'):
+        w(out, f"match/{m['id']}.json", S.match(m['id']))
+    w(out, 'matches.json', S.matches(limit=100000))
+    os.makedirs(os.path.join(out, 'track'), exist_ok=True)
+    for m in S.rows('SELECT id FROM matches'):
+        src = os.path.join(S.TRACKS, m['id'] + '.json.gz')
+        if os.path.exists(src):
+            shutil.copyfile(src, os.path.join(out, 'track', m['id'] + '.json.gz'))
+    print('exported', sum(len(f) for _, _, f in os.walk(out)), 'files to', out)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1])
