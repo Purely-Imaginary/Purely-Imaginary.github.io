@@ -9,11 +9,14 @@ Archived seasons 2 and 3 survive only as rating snapshots inside the 2021
 React frontend (pastData2nd/3rd); they are loaded as-is into `archive`.
 """
 import glob, json, os, re, sqlite3, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from aliases import canon
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'data', 'out', 'matches')
 DB = os.path.join(ROOT, 'data', 'referee.db')
 FRONT_OLD = os.path.join(ROOT, 'Purely-Imaginary.github.io', 'src', 'components')
+FRONT_2021 = 'b2c7a68'  # last commit of the 2021 React frontend
 K = 250
 START = 1000.0
 
@@ -50,10 +53,16 @@ CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT);
 
 def load_archive(cur):
     for season, f in ((2, 'pastData2nd/2ndSeasonData.tsx'), (3, 'pastData3rd/3rdSeasonData.tsx')):
-        txt = open(os.path.join(FRONT_OLD, f), encoding='utf8').read()
+        path = os.path.join(FRONT_OLD, f)
+        if os.path.exists(path):
+            txt = open(path, encoding='utf8').read()
+        else:  # the repo's master is the revival now; the 2021 frontend lives in its history
+            import subprocess
+            txt = subprocess.check_output(['git', '-C', os.path.dirname(os.path.dirname(FRONT_OLD)), 'show',
+                                           f'{FRONT_2021}:src/components/{f}'], text=True)
         rows = json.loads(txt[txt.index('['):txt.rindex(']') + 1])
         for r in rows:
-            cur.execute('INSERT INTO archive VALUES(?,?,?,?,?)', (season, r['player']['name'],
+            cur.execute('INSERT INTO archive VALUES(?,?,?,?,?)', (season, canon(r['player']['name']),
                         r['teamSnapshot']['calculatedMatch']['time'], r['rating'], r['player']['rating']))
 
 
@@ -61,6 +70,11 @@ def main():
     files = sorted(glob.glob(os.path.join(OUT, '*.json')))
     ms = [json.load(open(f)) for f in files]
     ms.sort(key=lambda m: (m['time'], m['id']))
+    for m in ms:  # merge nickname aliases before anything is counted
+        m['teams'] = {k: [canon(n) for n in v] for k, v in m['teams'].items()}
+        m['players'] = {canon(n): st for n, st in m['players'].items()}
+        for g in m['goals']:
+            g['scorer'], g['assist'] = canon(g['scorer']), canon(g['assist'])
     if os.path.exists(DB + '.tmp'):
         os.remove(DB + '.tmp')
     con = sqlite3.connect(DB + '.tmp')

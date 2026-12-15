@@ -7,6 +7,7 @@ Every match's position track is copied gzipped (~120 KB each); the page un-gzips
 import gzip, json, os, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import server as S
+from aliases import ALIASES, canon
 
 
 def w(out, rel, obj):
@@ -46,7 +47,14 @@ def main(out):
     for m in S.rows('SELECT id FROM matches'):
         src = os.path.join(S.TRACKS, m['id'] + '.json.gz')
         if os.path.exists(src):
-            shutil.copyfile(src, os.path.join(out, 'track', m['id'] + '.json.gz'))
+            dst = os.path.join(out, 'track', m['id'] + '.json.gz')
+            raw = open(src, 'rb').read()
+            tr = json.loads(gzip.decompress(raw))
+            if any(p['name'] in ALIASES for p in tr['players']):
+                for p in tr['players']:
+                    p['name'] = canon(p['name'])
+                raw = gzip.compress(json.dumps(tr, separators=(',', ':')).encode(), 9)
+            open(dst, 'wb').write(raw)
     print('exported', sum(len(f) for _, _, f in os.walk(out)), 'files to', out)
 
 
